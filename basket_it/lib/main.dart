@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:firebase_app_check/firebase_app_check.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
@@ -18,7 +20,6 @@ void main() async {
     );
     firebaseReady = true;
     if (!kIsWeb) await _setUpCrashlytics();
-    await _setUpAppCheck();
   } catch (e) {
     // firebase_options.dart가 아직 플레이스홀더 상태이거나(flutterfire configure
     // 미실행), 네트워크 문제 등으로 초기화에 실패한 경우. 온보딩 화면까지는
@@ -30,6 +31,11 @@ void main() async {
   }
 
   runApp(ProviderScope(child: BasketItApp(firebaseReady: firebaseReady)));
+
+  // App Check는 기기 증명을 네트워크로 확인해서, 기다리면 첫 화면이 그만큼
+  // 늦게 뜬다. 앱을 띄운 뒤로 미룬다. 켜지기 전에 나간 요청도 콘솔에서
+  // "적용"을 누르기 전까지는 그대로 통과한다.
+  if (firebaseReady) unawaited(_setUpAppCheck());
 }
 
 /// 웹 App Check용 reCAPTCHA Enterprise 사이트 키. 사이트 키는 웹페이지에

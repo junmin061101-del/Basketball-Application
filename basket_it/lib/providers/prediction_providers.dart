@@ -34,11 +34,9 @@ final predictionGamesProvider = FutureProvider<List<Game>>((ref) async {
   };
   final now = DateTime.now();
   final today = DateTime(now.year, now.month, now.day);
-  final games = <Game>[];
-  for (var d = 0; d < 7; d++) {
-    games.addAll(await repo.getGamesByDate(today.add(Duration(days: d))));
-  }
-  return games;
+  // 하루씩 일곱 번 물으면 같은 games.json을 일곱 번 거르고 정렬한다. 한 번에
+  // 받아 자른다(양끝 포함이므로 6일을 더한다).
+  return repo.getGamesInRange(today, today.add(const Duration(days: 6)));
 });
 
 /// 특정 경기의 홈·원정 투표 수(서버 집계).

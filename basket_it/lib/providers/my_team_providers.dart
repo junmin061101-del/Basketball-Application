@@ -16,13 +16,17 @@ final myTeamSummaryProvider = FutureProvider.family<MyTeamSummary, String>((
   teamId,
 ) async {
   final now = DateTime.now();
-  final standings = await ref.watch(standingsProvider.future);
-  final games = await ref
-      .watch(gameRepositoryProvider)
-      .getGamesInRange(
-        now.subtract(const Duration(days: 400)),
-        now.add(const Duration(days: 120)),
-      );
+  // 순위표와 경기는 서로를 기다릴 이유가 없다. 함께 받아 화면이 뜨기까지의
+  // 왕복을 한 번 줄인다(홈은 이 카드가 뜨기까지 기다린다).
+  final (standings, games) = await (
+    ref.watch(standingsProvider.future),
+    ref
+        .watch(gameRepositoryProvider)
+        .getGamesInRange(
+          now.subtract(const Duration(days: 400)),
+          now.add(const Duration(days: 120)),
+        ),
+  ).wait;
   return MyTeamSummary.build(
     teamId: teamId,
     standings: standings,

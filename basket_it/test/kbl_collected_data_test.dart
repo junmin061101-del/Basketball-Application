@@ -203,4 +203,46 @@ void main() {
       ),
     );
   });
+
+  test('못 받은 문서는 캐시에 남기지 않는다(다시 시도하면 다시 받는다)', () async {
+    var requests = 0;
+    final flaky = LeagueDataSource(
+      baseUrl: base,
+      leagueLabel: 'KBL',
+      client: MockClient((_) async {
+        requests++;
+        if (requests == 1) return http.Response('서버 오류', 500);
+        return http.Response.bytes(
+          utf8.encode(jsonEncode(files['teams'])),
+          200,
+        );
+      }),
+    );
+    await expectLater(
+      flaky.teams(),
+      throwsA(isA<LeagueDataUnavailableException>()),
+    );
+    // "다시 시도"는 같은 실패를 돌려주면 안 된다.
+    expect((await flaky.teams()).single.id, 'kcc');
+    expect(requests, 2);
+  });
+
+  test('같은 문서로 만든 목록은 다시 만들지 않는다(요청도 한 번)', () async {
+    var requests = 0;
+    final counted = LeagueDataSource(
+      baseUrl: base,
+      leagueLabel: 'KBL',
+      client: MockClient((_) async {
+        requests++;
+        return http.Response.bytes(
+          utf8.encode(jsonEncode(files['teams'])),
+          200,
+        );
+      }),
+    );
+    final first = await counted.teams();
+    final second = await counted.teams();
+    expect(identical(first, second), isTrue);
+    expect(requests, 1);
+  });
 }

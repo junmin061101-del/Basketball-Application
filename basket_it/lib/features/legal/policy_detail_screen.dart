@@ -10,17 +10,29 @@ import 'policy_documents.dart';
 ///
 /// 본문은 앱에 담긴 마크다운 파일을 그대로 읽어 그린다. 문서가 원본이고 화면은
 /// 그것을 보여주기만 하므로, 약관을 고칠 때 Dart 코드를 건드릴 일이 없다.
-class PolicyDetailScreen extends StatelessWidget {
+class PolicyDetailScreen extends StatefulWidget {
   final PolicyDocument document;
 
   const PolicyDetailScreen({super.key, required this.document});
 
   @override
+  State<PolicyDetailScreen> createState() => _PolicyDetailScreenState();
+}
+
+class _PolicyDetailScreenState extends State<PolicyDetailScreen> {
+  /// 문서는 한 번만 읽는다. build() 안에서 읽으면 다시 그릴 때마다 파일을
+  /// 읽고 마크다운을 다시 해석한다.
+  late final Future<String> _markdown = rootBundle.loadString(
+    widget.document.assetPath,
+  );
+
+  @override
   Widget build(BuildContext context) {
+    final document = widget.document;
     return Scaffold(
       appBar: AppBar(title: Text(document.title)),
       body: FutureBuilder<String>(
-        future: rootBundle.loadString(document.assetPath),
+        future: _markdown,
         builder: (context, snapshot) {
           if (snapshot.hasError) {
             return const Center(
