@@ -5,14 +5,14 @@
  * 인스타그램 카드(1080×1350 JPEG)를 만든다.
  *
  *   node tools/instagram/cards.js game [경기 id]      경기 결과 한 장(빼면 가장 최근 경기)
- *   node tools/instagram/cards.js kbl-night [날짜]   KBL 하룻밤 결과 캐러셀(표지 + 경기별)
+ *   node tools/instagram/cards.js kbl-night [날짜]   KBL 하룻밤 결과 캐러셀(표지 + 경기별, 한 게시물)
  *   node tools/instagram/cards.js nba-night [날짜]   NBA 하룻밤 결과 캐러셀(미국 날짜)
  *   node tools/instagram/cards.js today [YYYY-MM-DD]  오늘의 경기(빼면 오늘)
  *   node tools/instagram/cards.js standings           KBL 순위
  *   node tools/instagram/cards.js leaders             득점·리바운드·어시스트 TOP 5(3장)
  *   node tools/instagram/cards.js news                KBL 뉴스 브리핑
- *   node tools/instagram/cards.js nba-schedule [날짜]  NBA 경기 일정(한국 날짜, 빼면 다음 경기일)
- *   node tools/instagram/cards.js kbl-schedule [날짜]  KBL 경기 일정
+ *   node tools/instagram/cards.js nba-schedule [날짜]  NBA 경기 일정 캐러셀(표지 + 일정, 한국 날짜·빼면 다음 경기일)
+ *   node tools/instagram/cards.js kbl-schedule [날짜]  KBL 경기 일정 캐러셀
  *
  * 우리가 모은 데이터(GitHub Pages)로만 만든다. 팀 로고·선수 사진·기사 사진은 사용
  * 허가 전이라 쓰지 않고 팀색으로 구분한다. 배경은 두 색을 대각선으로 나눈다(앱의
@@ -201,7 +201,7 @@ function lineScore(home, away, q, homeScore, awayScore) {
 }
 
 /** 하룻밤 결과 표지: "TODAY'S NBA"와 날짜·경기 수만. 결과는 넘겨서 경기별로 본다. */
-function nightCover({ name, colors, league, dateLabel, count }) {
+function nightCover({ name, colors, league, dateLabel, count, accent = BRAND }) {
   return {
     name,
     html: frame({
@@ -211,7 +211,7 @@ function nightCover({ name, colors, league, dateLabel, count }) {
       title: '',
       body: `<div class="cover">
         <div class="date">${dateLabel}</div>
-        <div class="big">TODAY'S<br><span>${league}</span></div>
+        <div class="big">TODAY'S<br><span style="color:${accent}">${league}</span></div>
         <div class="sub">경기 결과 <b class="num">${count}</b>경기</div>
         <div class="swipe">넘겨서 보기 →</div>
       </div>`,
@@ -220,7 +220,7 @@ function nightCover({ name, colors, league, dateLabel, count }) {
 .cover{flex:1;display:flex;flex-direction:column;justify-content:center;padding:0 12px}
 .date{font-size:40px;font-weight:700;color:rgba(255,255,255,.85)}
 .big{margin-top:24px;font-size:168px;font-weight:800;line-height:.95;letter-spacing:-4px}
-.big span{color:${BRAND}}
+.big span{display:block}
 .sub{margin-top:48px;font-size:44px;font-weight:700}
 .sub b{font-size:56px;font-weight:800}
 .swipe{position:absolute;right:60px;bottom:60px;font-size:28px;color:#CBD5E1;font-weight:700}`,
@@ -229,15 +229,14 @@ function nightCover({ name, colors, league, dateLabel, count }) {
 }
 
 /**
- * 표지 + 경기별 카드를 인스타 캐러셀(최대 10장) 게시물로 나눈다.
- * 경기가 9개를 넘으면 두 번째 게시물은 경기 카드만.
+ * 표지 + 경기별 카드를 인스타 캐러셀 게시물 하나(최대 10장)로 만든다.
+ * 인스타가 한 게시물에 10장까지만 받으므로 그 뒤 경기는 넣지 않는다(표지 없는
+ * 분할 게시물은 만들지 않는다 — 캡션에 "(2/2)"도 붙지 않는다).
  */
-function toPosts(prefix, cover, slides) {
-  const posts = [[cover, ...slides.slice(0, 9)]];
-  for (let i = 9; i < slides.length; i += 10) posts.push(slides.slice(i, i + 10));
-  return posts.flatMap((cards, p) =>
-    cards.map((c, i) => ({ ...c, name: `${prefix}-p${p + 1}-${String(i + 1).padStart(2, '0')}` })),
-  );
+function toPost(prefix, cover, slides) {
+  return [cover, ...slides]
+    .slice(0, 10)
+    .map((c, i) => ({ ...c, name: `${prefix}-${String(i + 1).padStart(2, '0')}` }));
 }
 
 /** 그날 경기가 모두 끝났는지(취소 등으로 경기가 없으면 false). 자동 게시가 이걸 보고 올린다. */
@@ -292,10 +291,11 @@ async function kblNightCards(day) {
     league: 'KBL',
     dateLabel: `${kstLabel(new Date(`${date}T12:00:00+09:00`))} · KBL 정규시즌`,
     count: done.length,
+    accent: NAVY, // 배경 절반이 브랜드 색이라 리그 이름은 남색으로(주황 위 주황 방지)
   });
   const slides = [];
   for (const g of done) slides.push(await kblSlide(kbl, g, g.id));
-  return toPosts(`kbl-${date}`, cover, slides);
+  return toPost(`kbl-${date}`, cover, slides);
 }
 
 /** NBA 하룻밤 결과 캐러셀(미국 날짜, 빼면 가장 최근 경기일). 무료 데이터라 선수 기록은 없고 쿼터 점수가 있으면 넣는다. */
@@ -324,7 +324,7 @@ async function nbaNightCards(wantDate) {
     awayScore: g.awayScore,
     quarters: g.quarters,
   }));
-  return toPosts(`nba-${date}`, cover, slides);
+  return toPost(`nba-${date}`, cover, slides);
 }
 
 // ---------------------------------------------------------------- 오늘의 경기
@@ -519,8 +519,9 @@ function kstTime(iso) {
 }
 
 /**
- * 하루 경기 일정 한 장(한국 날짜·한국 시각). 로고 대신 팀색 칸에 약칭.
- * league: 'nba' | 'kbl'. day를 빼면 아직 시작 전 경기가 있는 가장 빠른 날.
+ * 하루 경기 일정 캐러셀. 1장은 표지(GAME SCHEDULE·리그·날짜·경기 수)이고, 넘기면 경기
+ * 일정이 나온다(한 장에 최대 6경기, 경기가 많으면 여러 장 — 인스타 한도 10장 안).
+ * 로고 대신 팀색 칸에 약칭. league: 'nba' | 'kbl'. day를 빼면 아직 시작 전 경기가 있는 가장 빠른 날.
  */
 async function scheduleCards(league, day) {
   const [{ games }, { teams }] = await Promise.all([getJson(`${league}/games`), getJson(`${league}/teams`)]);
@@ -529,47 +530,126 @@ async function scheduleCards(league, day) {
   const date = day ?? upcoming.map((g) => kstDay(new Date(g.startTime))).sort()[0];
   const list = upcoming.filter((g) => kstDay(new Date(g.startTime)) === date).sort((a, b) => a.startTime.localeCompare(b.startTime));
   if (!list.length) return [];
-  const label = (id) => (league === 'nba' ? { code: id, name: teamById[id].name } : { code: short(teamById[id]), name: teamById[id].city });
-  const chip = (id) => {
-    const { code, name } = label(id);
-    return `<div class="team"><div class="chip ${league}" style="background:${teamById[id].color}">${esc(code)}</div><div class="tname">${esc(name)}</div></div>`;
+  const leagueLabel = league.toUpperCase();
+  const dateLabel = kstLabel(new Date(`${date}T12:00:00+09:00`));
+  // 표지 1장 + 일정 슬라이드(최대 9장). 경기가 아주 많아도 10장을 넘기지 않는다.
+  const pages = scheduleChunks(list);
+  const tag = `${league}-schedule-${date}`;
+  const shared = { league, leagueLabel, dateLabel, teamById };
+  return [
+    { name: `${tag}-01`, html: scheduleCover({ ...shared, total: list.length }) },
+    ...pages.map((chunk, i) => ({
+      name: `${tag}-${String(i + 2).padStart(2, '0')}`,
+      html: scheduleBoard({ ...shared, games: chunk, page: i + 1, pages: pages.length }),
+    })),
+  ];
+}
+
+/** 일정 슬라이드 한 장에 담는 경기 수. */
+const SCHEDULE_PER_SLIDE = 6;
+
+/** 경기 목록을 일정 슬라이드로 나눈다(표지 1장 + 최대 9장 = 인스타 10장 한도). */
+function scheduleChunks(list, per = SCHEDULE_PER_SLIDE) {
+  const pages = [];
+  for (let i = 0; i < list.length && pages.length < 9; i += per) pages.push(list.slice(i, i + per));
+  return pages;
+}
+
+/** 일정 카드 배경: 위쪽에 리그색을 옅게 깔고 아래로 남색(경기 카드와 같은 톤). */
+const scheduleBg = (league) =>
+  `body{background:radial-gradient(125% 64% at 50% 0%,${league === 'nba' ? '#2547A8' : '#9A3412'} 0%,${NAVY} 64%)}`;
+
+/** 일정 표지: GAME SCHEDULE·리그·날짜·경기 수만. 일정은 넘겨서 본다. */
+function scheduleCover({ league, leagueLabel, dateLabel, total }) {
+  const accent = league === 'nba' ? '#C8102E' : BRAND;
+  return frame({
+    colors: league === 'nba' ? ['#1D428A', NAVY] : [BRAND, NAVY],
+    meta: '',
+    kicker: '',
+    title: '',
+    body: `<div class="cover">
+      <div class="league">${leagueLabel} · 한국 시각</div>
+      <div class="big">GAME<br><span>SCHEDULE</span></div>
+      <div class="band"><span>${dateLabel} · <b class="num">${total}</b>경기</span></div>
+      <div class="swipe">넘겨서 일정 확인 →</div>
+    </div>`,
+    css: `${scheduleBg(league)}
+.kicker,.title{display:none}
+.cover{flex:1;display:flex;flex-direction:column;justify-content:center;padding:0 12px}
+.league{font-size:32px;font-weight:800;letter-spacing:9px;color:rgba(255,255,255,.8)}
+.big{margin-top:26px;font-size:162px;font-weight:800;line-height:.93;letter-spacing:-6px}
+.big span{color:${BRAND}}
+.band{align-self:flex-start;margin-top:52px;padding:16px 44px;background:${accent};font-size:38px;font-weight:800;transform:skewX(-8deg)}
+.band span{display:inline-block;transform:skewX(8deg)}
+.band b{font-size:44px;font-weight:800}
+.swipe{position:absolute;right:60px;bottom:64px;font-size:28px;font-weight:700;color:#CBD5E1}`,
+  });
+}
+
+/**
+ * 일정 본문(넘기면 뜨는 장). 팀색 칸에 약칭을 넣고 왼쪽이 원정, 오른쪽이 홈.
+ * 경기 수에 따라 칸과 글자를 키우거나 줄인다(2~3경기는 크게, 5~6경기는 한눈에).
+ */
+function scheduleBoard({ league, leagueLabel, dateLabel, teamById, games, page, pages }) {
+  const n = games.length;
+  // 경기 수가 적으면 칸을 크게, 많으면 한눈에 들어오게 줄인다.
+  const maxChip = n <= 3 ? 150 : n === 4 ? 108 : 92;
+  const gap = 20;
+  // 한 장에 들어가는 칸 높이를 어림해 그에 맞춰 칸·글자를 줄인다(배치는 flex가 맞춘다).
+  const fitH = Math.min(maxChip * 2, Math.floor((873 - (n - 1) * gap) / n));
+  const chip = Math.max(64, Math.min(maxChip, Math.round(fitH * 0.62)));
+  const S = {
+    chip,
+    code: Math.round(chip * 0.34),
+    time: Math.round(chip * 0.44),
+    name: Math.round(chip * 0.22),
+    pad: Math.round(chip * 0.34),
   };
-  const tiles = list.map((g) => `<div class="tile">${chip(g.awayTeamId)}<div class="time num">${kstTime(g.startTime)}</div>${chip(g.homeTeamId)}</div>`).join('');
-  // 4경기 이하는 칸을 크게, 남는 자리 가운데에 둔다.
-  const big = list.length <= 4;
-  const LEAGUE = league.toUpperCase();
-  return [{
-    name: `${league}-schedule-${date}`,
-    html: `<!doctype html><html><head><meta charset="utf-8"><style>
-${['Regular', 'SemiBold', 'Bold', 'ExtraBold'].map((w, i) => `@font-face{font-family:P;font-weight:${[400, 600, 700, 800][i]};src:url("file://${path.join(FONTS, `Pretendard-${w}.otf`)}")}`).join('')}
-*{box-sizing:border-box;margin:0}
-body{width:1080px;height:1350px;font-family:P,sans-serif;color:#fff;word-break:keep-all;
-  background:radial-gradient(120% 70% at 50% 0%,${league === 'nba' ? '#2A4B9B' : '#C2410C'} 0%,${NAVY} 70%);
-  display:flex;flex-direction:column;align-items:center;padding:88px 56px 64px}
-.kick{font-size:34px;font-weight:800;letter-spacing:10px;opacity:.85}
-.title{margin-top:12px;font-size:116px;font-weight:800;letter-spacing:-3px;line-height:1}
-.title b{color:${BRAND}}
-.date{margin-top:28px;padding:14px 44px;background:${league === 'nba' ? '#C8102E' : BRAND};font-size:40px;font-weight:800;letter-spacing:1px;transform:skewX(-8deg)}
-.date span{display:inline-block;transform:skewX(8deg)}
-.board{margin:auto 0;width:100%;border:3px solid rgba(255,255,255,.75);border-radius:28px;padding:24px;
-  display:grid;grid-template-columns:${big ? 'minmax(0,1fr)' : 'minmax(0,1fr) minmax(0,1fr)'};gap:16px}
-.tile{min-width:0;display:flex;align-items:center;justify-content:space-between;gap:8px;background:rgba(255,255,255,.07);border-radius:20px;padding:${big ? '28px 24px' : '14px 16px'}}
-${big ? '.tile{padding:28px 56px}' : '.tile:last-child:nth-child(odd){grid-column:1/-1;justify-self:center;width:calc(50% - 8px)}'}
-.team{flex:none;display:flex;flex-direction:column;align-items:center;gap:6px;width:${big ? 132 : 96}px}
-.chip{width:${big ? 116 : 80}px;height:${big ? 116 : 80}px;border-radius:${big ? 26 : 18}px;display:flex;align-items:center;justify-content:center;
-  font-size:${big ? 40 : 30}px;font-weight:800;letter-spacing:1px;box-shadow:inset 0 0 0 3px rgba(255,255,255,.25)}
-.chip.kbl{font-size:${big ? 30 : 22}px;letter-spacing:-.5px}
-.tname{font-size:${big ? 24 : 18}px;font-weight:600;color:#CBD5E1;white-space:nowrap}
-.time{font-size:${big ? 52 : 36}px;font-weight:800;letter-spacing:-1px;white-space:nowrap}
-.foot{font-size:26px;color:#CBD5E1;font-weight:600}
-</style></head><body>
-<div class="kick">${LEAGUE} · 한국 시각</div>
-<div class="title">GAME <b>SCHEDULE</b></div>
-<div class="date"><span>${kstLabel(new Date(`${date}T12:00:00+09:00`))} · ${list.length}경기</span></div>
-<div class="board">${tiles}</div>
-<div class="foot">왼쪽이 원정, 오른쪽이 홈 · 실시간 점수는 Baskit 앱에서</div>
-</body></html>`,
-  }];
+  const teamW = S.chip + 22;
+  const codeFont = (code) => {
+    const len = [...code].length || 1;
+    const base = league === 'nba' ? S.code : S.code * 0.75;
+    // 칸 안에 넘치지 않게 글자 수로 한 번 더 줄인다(한글은 한 글자가 1em 폭).
+    const fit = Math.floor((S.chip - 18) / (league === 'nba' ? len * 0.63 : len));
+    return Math.min(base, fit);
+  };
+  // 팀 이름도 칸 밖으로 나가지 않게 줄인다(오클라호마시티처럼 긴 이름).
+  const nameFont = (name) => Math.min(S.name, Math.floor((teamW + 10) / ([...name].length || 1)));
+  // 팀색이 밝으면(소노 등) 흰 글씨가 안 보여서 남색 글씨로 바꾼다.
+  const ink = (hex) => {
+    const v = parseInt(String(hex).replace('#', ''), 16);
+    const y = 0.299 * (v >> 16) + 0.587 * ((v >> 8) & 255) + 0.114 * (v & 255);
+    return y > 165 ? NAVY : '#fff';
+  };
+  const team = (id) => {
+    const t = teamById[id];
+    const code = league === 'nba' ? id : short(t);
+    const name = league === 'nba' ? t.name : t.city;
+    return `<div class="team"><div class="chip" style="background:${t.color};color:${ink(t.color)};font-size:${codeFont(code)}px">${esc(code)}</div>
+      <div class="tname" style="font-size:${nameFont(name)}px">${esc(name)}</div></div>`;
+  };
+  const tiles = games
+    .map((g) => `<div class="tile">${team(g.awayTeamId)}<div class="time num">${kstTime(g.startTime)}</div>${team(g.homeTeamId)}</div>`)
+    .join('');
+  return frame({
+    colors: league === 'nba' ? ['#1D428A', NAVY] : [BRAND, NAVY],
+    meta: `${leagueLabel} 정규시즌<br>한국 시각`,
+    kicker: pages > 1 ? `GAME SCHEDULE · ${page}/${pages}` : 'GAME SCHEDULE',
+    title: `${dateLabel} · ${n}경기`,
+    body: `<div class="board"><div class="stack">${tiles}</div></div>
+      <div class="foot">왼쪽이 원정, 오른쪽이 홈 · 실시간 점수는 Baskit 앱에서</div>`,
+    css: `${scheduleBg(league)}
+.board{margin-top:34px;margin-bottom:14px;flex:1;min-height:0;display:flex}
+.stack{flex:1;min-height:0;display:flex;flex-direction:column;justify-content:center;gap:${gap}px}
+.tile{flex:1 1 0;max-height:${Math.round(chip * 2)}px;min-height:0;display:flex;align-items:center;justify-content:space-between;gap:16px;
+  padding:0 ${S.pad}px;background:rgba(255,255,255,.07);border-radius:28px;box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.12)}
+.team{flex:none;width:${teamW}px;display:flex;flex-direction:column;align-items:center;gap:8px}
+.chip{width:${S.chip}px;height:${S.chip}px;border-radius:${Math.round(S.chip * 0.27)}px;display:flex;align-items:center;justify-content:center;
+  font-weight:800;letter-spacing:${league === 'nba' ? 1 : -0.5}px;box-shadow:inset 0 0 0 3px rgba(255,255,255,.22)}
+.tname{font-weight:600;color:#CBD5E1;white-space:nowrap}
+.time{flex:1;text-align:center;font-size:${S.time}px;font-weight:800;letter-spacing:-1px;white-space:nowrap}
+.foot{margin-top:24px;text-align:center;font-size:24px;font-weight:600;color:#CBD5E1}`,
+  });
 }
 
 // ----------------------------------------------------------------
@@ -605,4 +685,6 @@ if (require.main === module) {
   });
 }
 
-module.exports = { KINDS, render, frame, nightComplete, toPosts, getJson, esc, short, kstLabel, kstDay, kstTime, BRAND, NAVY };
+module.exports = {
+  KINDS, render, frame, nightComplete, toPost, scheduleChunks, getJson, esc, short, kstLabel, kstDay, kstTime, BRAND, NAVY,
+};

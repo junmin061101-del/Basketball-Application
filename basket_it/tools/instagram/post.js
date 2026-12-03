@@ -40,6 +40,7 @@ const LEAGUES = {
     },
     title: (date) => `${kstLabel(new Date(`${date}T12:00:00+09:00`))} KBL 경기 결과`,
     tags: '#KBL #프로농구 #한국농구 #농구 #Baskit',
+    scheduleTags: '#KBL #프로농구 #경기일정 #농구 #Baskit',
   },
   nba: {
     async load() {
@@ -54,6 +55,7 @@ const LEAGUES = {
     },
     title: (date) => `NBA 경기 결과 (미국 현지 ${Number(date.slice(5, 7))}.${Number(date.slice(8))})`,
     tags: '#NBA #NBA결과 #농구 #Baskit',
+    scheduleTags: '#NBA #NBA일정 #농구 #Baskit',
   },
 };
 
@@ -82,14 +84,14 @@ function scheduleCaption(league, data, date) {
     .sort((a, b) => a.startTime.localeCompare(b.startTime))
     .map((g) => `${data.name(g.awayTeamId)} vs ${data.name(g.homeTeamId)} · ${kstTime(g.startTime)}`);
   const head = `📅 ${kstLabel(new Date(`${date}T12:00:00+09:00`))} ${league.toUpperCase()} 경기 일정 (한국 시각)`;
-  return [head, '', ...lines, '', '왼쪽이 원정, 오른쪽이 홈', '', LEAGUES[league].tags].join('\n');
+  return [head, '', ...lines, '', '왼쪽이 원정, 오른쪽이 홈', '', LEAGUES[league].scheduleTags].join('\n');
 }
 
-function caption(cfg, data, date, part, parts) {
+function caption(cfg, data, date) {
   const lines = data.games
     .filter((g) => data.dayOf(g) === date && g.status === 'finished')
     .map((g) => `${data.name(g.homeTeamId)} ${g.homeScore} : ${g.awayScore} ${data.name(g.awayTeamId)}`);
-  const head = `🏀 ${cfg.title(date)}${parts > 1 ? ` (${part}/${parts})` : ''}`;
+  const head = `🏀 ${cfg.title(date)}`;
   return [head, '', ...lines, '', cfg.tags].join('\n');
 }
 
@@ -121,6 +123,8 @@ async function ready(id) {
 
 /** 사진 URL들 → 게시물 하나(2장 이상이면 캐러셀). 반환: 게시물 id. */
 async function publish(urls, text) {
+  // 인스타 캐러셀은 한 게시물에 10장까지다.
+  if (urls.length > 10) throw new Error(`캐러셀은 10장까지예요 (${urls.length}장)`);
   let id;
   if (urls.length === 1) {
     ({ id } = await graph('POST', `${IG_USER}/media`, { image_url: urls[0], caption: text }));
@@ -174,28 +178,18 @@ async function main() {
       }
       const prefix = `${league}-${date}`;
       const files = await render(await KINDS[`${league}-night`](date));
-      // toPosts가 붙인 이름 "<prefix>-p1-01.jpg"로 게시물을 나눈다.
-      const parts = Object.values(Object.groupBy(files, (f) => f.match(/-p(\d+)-\d+\.jpg$/)[1]));
-      for (const [i, part] of parts.entries()) {
-        const key = `${prefix}-p${i + 1}`;
-        if (posted[key]) continue; // 지난 실행이 이 게시물까지는 올렸다
-        const text = caption(cfg, data, date, i + 1, parts.length);
-        if (dry) {
-          console.log(`\n[${key}] ${part.join(', ')}\n${text}`);
-          continue;
-        }
-        fs.mkdirSync(path.join(dir, prefix), { recursive: true });
-        for (const f of part) fs.copyFileSync(f, path.join(dir, prefix, path.basename(f)));
-        commit(dir, `카드 ${key}`);
-        const urls = part.map((f) => `https://raw.githubusercontent.com/${REPO}/${BRANCH}/${prefix}/${path.basename(f)}`);
-        posted[key] = await publish(urls, text);
-        save(`인스타 게시 ${key}`);
-        console.log(`${key}: 게시함 (${posted[key]})`);
+      const text = caption(cfg, data, date);
+      if (dry) {
+        console.log(`\n[${prefix}] ${files.join(', ')}\n${text}`);
+        continue;
       }
-      if (!dry) {
-        posted[prefix] = new Date().toISOString();
-        save(`인스타 게시 완료 ${prefix}`);
-      }
+      fs.mkdirSync(path.join(dir, prefix), { recursive: true });
+      for (const f of files) fs.copyFileSync(f, path.join(dir, prefix, path.basename(f)));
+      commit(dir, `카드 ${prefix}`);
+      const urls = files.map((f) => `https://raw.githubusercontent.com/${REPO}/${BRANCH}/${prefix}/${path.basename(f)}`);
+      posted[prefix] = await publish(urls, text);
+      save(`인스타 게시 완료 ${prefix}`);
+      console.log(`${prefix}: 게시함 (${posted[prefix]})`);
     } catch (e) {
       console.error(`${league} 실패: ${e.message}`);
       failed = true;
